@@ -20,6 +20,11 @@ struct SettingsView: View {
                     }
                 Toggle("메뉴 막대에 표시", isOn: $menuBarEnabled)
                     .onChange(of: menuBarEnabled) { _, on in MenuBarController.current?.setEnabled(on) }
+                Picker("화면 모드", selection: $config.appearance) {
+                    ForEach(BoardConfig.Appearance.allCases, id: \.self) { mode in
+                        Text(mode.label).tag(mode)
+                    }
+                }
             }
 
             Section {

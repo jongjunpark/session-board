@@ -1,5 +1,6 @@
 // 창·앱 수명 주기
 import AppKit
+import Combine
 import SwiftUI
 
 final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
@@ -151,6 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var fitGeneration = 0
     private var isResizing = false
     private var menuBar: MenuBarController?
+    private var appearanceWatch: AnyCancellable?
     private let leftHandle = EdgeResizeHandle(edge: .left)
     private let rightHandle = EdgeResizeHandle(edge: .right)
     // 너비를 끌기 시작할 때의 포인터 위치·너비·창 위치
@@ -176,6 +178,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.hasShadow = false // 그림자는 유리 효과가 직접 그린다 (창 그림자는 여백까지 네모로 그려짐)
         panel.isMovableByWindowBackground = true
         panel.hidesOnDeactivate = false
+        // 설정의 화면 모드를 떠 있는 창에 적용한다 (설정 창·메뉴 막대는 시스템을 따른다)
+        appearanceWatch = BoardConfig.shared.$appearance.sink { [weak panel] mode in
+            panel?.appearance = mode.nsAppearance
+        }
         panel.acceptsMouseMovedEvents = true // 가장자리 손잡이가 움직임마다 커서를 다시 정한다
 
         let host = FirstMouseHostingView(rootView: AnchoredBoard(model: model))

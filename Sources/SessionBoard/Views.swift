@@ -172,11 +172,14 @@ struct BoardView: View {
 // 창은 그 뒤에서 한 번에 맞춘다 (펼칠 땐 먼저 넓히고, 접을 땐 애니메이션이 끝난 뒤 줄인다).
 struct AnchoredBoard: View {
     @ObservedObject var model: BoardModel
+    @ObservedObject var config = BoardConfig.shared
 
     var body: some View {
         let radius: CGFloat = model.collapsed && !model.peek ? 14 : 20
         BoardView(model: model)
-            .modifier(GlassPanel(radius: radius))
+            // 작은 유리는 창의 화면 모드를 무시하고 뒤 배경을 따라 바뀐다.
+            // 라이트/다크로 고정했을 때는 접힌 유리에 그 모드의 색을 입히고 글자 색도 그 모드로 정한다
+            .modifier(GlassPanel(radius: radius, fixedMode: model.collapsed ? config.appearance : .auto))
             .padding(AnchoredBoard.margin) // 그림자가 퍼질 자리
             // 시스템 유리 그림자는 여백보다 넓게 퍼져 창 가장자리에서 뚝 끊긴다.
             // 정한 방향·폭만큼만 보이고 그 밖으로는 부드럽게 옅어지도록 흐린 마스크를 씌운다.
@@ -393,12 +396,18 @@ struct BoardRow: View {
 // macOS 26 이상은 시스템 유리(Liquid Glass), 그 아래는 흐림 배경 + 밝은 테두리로 대신한다
 struct GlassPanel: ViewModifier {
     let radius: CGFloat
+    var fixedMode = BoardConfig.Appearance.auto
 
     func body(content: Content) -> some View {
         if #available(macOS 26, *) {
-            content
-                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous)) // 창이 커지는 동안 내용이 유리 밖으로 새지 않게
-                .glassEffect(.regular, in: .rect(cornerRadius: radius))
+            switch fixedMode {
+            case .auto:
+                glass(content, .regular)
+            case .light:
+                fixedGlass(content, .light, Color.white.opacity(0.7))
+            case .dark:
+                fixedGlass(content, .dark, Color.black.opacity(0.6))
+            }
         } else {
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
             content
@@ -406,6 +415,31 @@ struct GlassPanel: ViewModifier {
                 .clipShape(shape)
                 .overlay(shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 0.6))
         }
+    }
+}
+
+@available(macOS 26, *)
+private extension GlassPanel {
+    func glass(_ content: some View, _ style: Glass) -> some View {
+        content
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous)) // 창이 커지는 동안 내용이 유리 밖으로 새지 않게
+            .glassEffect(style, in: .rect(cornerRadius: radius))
+    }
+
+    // 유리 안에 든 글자는 시스템이 뒤 배경에 맞춰 흰색·검정으로 바꾼다 (글자 색을 지정해도 소용없다).
+    // 고정 모드에서는 글자를 유리 안에 넣지 않고 빈 유리 판 위에 올린다.
+    // 유리 색(tint)도 시스템이 배경에 맞춰 옅게 만들어 버려서, 유리 위에 그 모드의 색을 따로 덧칠한다
+    func fixedGlass(_ content: some View, _ scheme: ColorScheme, _ fill: Color) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return content
+            .environment(\.colorScheme, scheme)
+            .clipShape(shape)
+            .background {
+                ZStack {
+                    Color.clear.glassEffect(.regular, in: .rect(cornerRadius: radius))
+                    shape.fill(fill)
+                }
+            }
     }
 }
 
