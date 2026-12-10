@@ -28,7 +28,7 @@ enum DemoData {
         BoardItem(
             session_id: id, kind: kind, local_id: "", app_bundle: "",
             title: title, state: state, reason: reason, summary: summary, stale: false,
-            label: label, short: short, bg_count: bgCount, bg_warn: bgWarn, agent: agent
+            label: label, short: short, bg_count: bgCount, bg_warn: bgWarn, agent: agent, check_ids: nil
         )
     }
 }

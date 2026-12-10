@@ -55,6 +55,7 @@ for f in "$DIR"/*.json; do
   tr=${meta%%$'\t'*}
   ep=${meta#*$'\t'}
   title=""
+  pid=""; pname=""
   if [ -n "$tr" ] && [ -f "$tr" ]; then
     tm=$(stat -f %m "$tr"); [ "$tm" -gt "$mt" ] && mt=$tm
     case "$ep" in
@@ -63,6 +64,15 @@ for f in "$DIR"/*.json; do
         [ -z "$title" ] && title=$(grep '"type":"ai-title"' "$tr" | tail -1 | jq -r '.aiTitle // empty' 2>/dev/null)
         ;;
     esac
+    # Claude 프로젝트가 띄운 세션: 대화 기록 앞부분의 안내문에 프로젝트 이름과 번호가 있다
+    #   Project: "New BO를 위한 clay-ui 업데이트" (id: `chan_…`)
+    if [ "$(jq -r '.agent // "claude"' "$f")" = claude ]; then
+      proj=$(head -n 400 "$tr" | LC_ALL=C /usr/bin/grep -m1 -o 'Project: \\"[^\\]*\\" (id: `chan_[A-Za-z0-9]*')
+      if [ -n "$proj" ]; then
+        pid=${proj##*\`}
+        pname=${proj#Project: \\\"}; pname=${pname%%\\\" (id:*}
+      fi
+    fi
 
     # Codex: 턴이 오류로 실패하면 Stop 훅이 오지 않는다. 대화 기록의 마지막 턴 기록을 보고 끝났는지 정한다.
     #   task_complete (error 있음) → 오류로 멈춤 / task_complete → 완료 / turn_aborted → 중단됨
@@ -190,8 +200,8 @@ for f in "$DIR"/*.json; do
       fi
     fi
   fi
-  states=$(jq -c --argjson mt "$mt" --arg path "$f" --arg title "$title" --slurpfile s "$f" \
-    '. + [$s[0] + {mtime: $mt, path: $path, transcript_title: $title}]' <<<"$states" 2>/dev/null || echo "$states")
+  states=$(jq -c --argjson mt "$mt" --arg path "$f" --arg title "$title" --arg pid "$pid" --arg pname "$pname" --slurpfile s "$f" \
+    '. + [$s[0] + {mtime: $mt, path: $path, transcript_title: $title, project_id: $pid, project_name: $pname}]' <<<"$states" 2>/dev/null || echo "$states")
 done
 
 # Codex 스레드 제목·출처·보관 여부. Codex 가 로컬 DB 에 둔다 (파일 이름의 숫자가 바뀌어도 가장 최근 것을 쓴다).
@@ -292,6 +302,8 @@ jq -c --slurpfile idx "$IDXFILE" --argjson cidx "$CIDX" --argjson now "$(date +%
         # 오래 걸리는 백그라운드 때문에 확인 필요가 된 항목 ("기다리기" 버튼)
         bg_warn: ($bgwarned and $s.state != "needs_input"),
         updated_at: $s.updated_at,
+        project_id: ($s.project_id // ""),
+        project_name: ($s.project_name // ""),
         # 호버 때 뜨는 짧은 목록용 한 단어 표시
         short: (if $state == "needs_input" then (if $bgwarned and $s.state != "needs_input" then "\(if $src.kind == "codex" then "명령" else "백그라운드" end) \($bgage | dur)" else "확인 필요" end)
                 elif $bgn > 0 and $s.state == "done" then "\(if $src.kind == "codex" then "명령" else "백그라운드" end) \($bgage | dur)"
@@ -310,5 +322,21 @@ jq -c --slurpfile idx "$IDXFILE" --argjson cidx "$CIDX" --argjson now "$(date +%
              else "\(($now - $s.updated_at) | dur) 전 끝남" + (if ($s.reason // "") != "" then " (\($s.reason))" else "" end)
              end))
       } ]
+  # Claude 프로젝트의 세션들은 프로젝트 이름으로 한 줄에 묶는다.
+  # 그 줄은 가장 급한 세션(확인 필요 > 진행중 > 완료, 같으면 최근)을 따르고, 여러 개면 상태별 개수를 붙인다
+  | map(select(.project_id == "")) + (
+      map(select(.project_id != "")) | group_by(.project_id) | map(
+        sort_by(rank, -.updated_at) as $g | $g[0] as $top
+        | ([["needs_input", "확인 필요"], ["running", "진행중"], ["done", "완료"]]
+           | map(.[0] as $st | ($g | map(select(.state == $st)) | length) as $n | select($n > 0) | "\(.[1]) \($n)")
+           | join(" · ")) as $counts
+        | $top + {
+            title: $top.project_name,
+            label: (if ($g | length) > 1 then "\($top.label) · \($counts)" else $top.label end),
+            updated_at: ($g | map(.updated_at) | max),
+            # 확인(치우기)할 때 지울 세션들: 다 끝났으면 프로젝트의 세션 전부, 아니면 맨 앞 세션만
+            check_ids: (if $top.state == "done" then ($g | map(.session_id)) else [$top.session_id] end)
+          })
+    )
   | sort_by(rank, -.updated_at)
 ' <<<"$states"

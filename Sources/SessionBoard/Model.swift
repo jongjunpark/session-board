@@ -17,6 +17,7 @@ struct BoardItem: Decodable, Identifiable, Equatable {
     let bg_count: Int // 아직 안 끝난 백그라운드 작업 수
     let bg_warn: Bool // 백그라운드 작업이 너무 오래 돌아 확인 필요로 올라온 항목
     let agent: String? // claude | codex
+    let check_ids: [String]? // 프로젝트로 묶인 줄: 확인할 때 함께 치울 세션들
     var id: String { session_id }
 }
 
@@ -202,11 +203,12 @@ final class BoardModel: ObservableObject {
     private func remove(_ targets: [BoardItem]) {
         guard !targets.isEmpty else { return }
         let now = Date()
-        for item in targets {
-            if let path = BoardModel.stateFile(item.session_id) { try? FileManager.default.removeItem(atPath: path) }
-            checkedAt[item.session_id] = now
+        // 프로젝트로 묶인 줄은 그 안의 세션들을 함께 치운다
+        let ids = Set(targets.flatMap { $0.check_ids ?? [$0.session_id] } + targets.map(\.session_id))
+        for id in ids {
+            if let path = BoardModel.stateFile(id) { try? FileManager.default.removeItem(atPath: path) }
+            checkedAt[id] = now
         }
-        let ids = Set(targets.map(\.session_id))
         request(items: (wantItems ?? items).filter { !ids.contains($0.session_id) })
         refresh()
     }
