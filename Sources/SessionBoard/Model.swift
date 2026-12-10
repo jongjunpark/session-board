@@ -18,6 +18,7 @@ struct BoardItem: Decodable, Identifiable, Equatable {
     let bg_warn: Bool // 백그라운드 작업이 너무 오래 돌아 확인 필요로 올라온 항목
     let agent: String? // claude | codex
     let check_ids: [String]? // 프로젝트로 묶인 줄: 확인할 때 함께 치울 세션들
+    let project_id: String? // Claude 프로젝트 번호 (chan_…). 있으면 누를 때 프로젝트 화면을 연다
     var id: String { session_id }
 }
 
@@ -166,6 +167,13 @@ final class BoardModel: ObservableObject {
     }
 
     func open(_ item: BoardItem) {
+        // Claude 프로젝트로 묶인 줄은 세션이 아니라 프로젝트 화면을 연다
+        if let project = item.project_id, project.hasPrefix("chan_"),
+           project.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || $0 == "_" }),
+           let url = URL(string: "claude://claude.ai/epitaxy/project/\(project)") {
+            NSWorkspace.shared.open(url)
+            return
+        }
         // 터미널에서 띄운 Codex CLI 세션은 그 터미널 앱을 앞으로 (Claude 터미널 세션과 같게)
         let codexTerminal = item.kind == "codex" && !item.app_bundle.isEmpty && item.app_bundle != "com.openai.codex"
         if item.kind == "codex" && !codexTerminal {
