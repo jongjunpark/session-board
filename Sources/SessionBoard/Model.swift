@@ -49,6 +49,9 @@ final class BoardModel: ObservableObject {
     // 창을 맡은 쪽(AppDelegate)이 받아서 창 크기를 먼저 맞추고 apply 를 부른다
     var onRequest: ((_ collapsed: Bool, _ peek: Bool, _ items: [BoardItem]) -> Void)?
     private var loading = false
+    // 읽는 도중에 버튼을 눌러 다시 읽기를 부르면, 그 읽기는 누르기 전 상태를 담고 있을 수 있다.
+    // 버리지 않고 표시해 두었다가 지금 읽기가 끝나는 대로 한 번 더 읽는다
+    private var reloadAfterLoad = false
     private var hoverWork: DispatchWorkItem?
 
     // 요청해 둔 목표 상태 (화면 반영은 한 틱 늦으므로, 다음 요청은 화면 값이 아니라 이 값을 기준으로 만든다)
@@ -136,13 +139,20 @@ final class BoardModel: ObservableObject {
     private var checkedAt: [String: Date] = [:]
 
     func refresh() {
-        guard !demoMode, !loading else { return }
+        guard !demoMode else { return }
+        guard !loading else { reloadAfterLoad = true; return }
         loading = true
         let started = Date()
         Task.detached {
             let loaded = BoardModel.load()
             await MainActor.run {
                 self.loading = false
+                defer {
+                    if self.reloadAfterLoad {
+                        self.reloadAfterLoad = false
+                        self.refresh()
+                    }
+                }
                 guard let loaded else { return }
                 // 이 읽기가 시작되기 전에 지운 것은 이미 반영됐으니 더 거를 필요가 없다
                 self.checkedAt = self.checkedAt.filter { $0.value >= started }

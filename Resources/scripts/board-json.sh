@@ -48,7 +48,20 @@ fi
 # 상태 파일 + 마지막 움직임 시각 (상태 파일과 대화 기록 중 늦은 쪽)
 # 터미널 세션은 앱 제목이 없어서 대화 기록의 제목(/rename 으로 붙인 것 → 자동 제목 순)을 읽어 온다
 states="[]"
-for f in "$DIR"/*.json; do
+# 앱에도 터미널에도 Codex 에도 속하지 않는 실행(claude -p 등)은 화면에 나오지 않는다.
+# 스크립트로 일괄 실행하면 수백 개씩 생기므로, 대화 기록을 읽기 전에 여기서 걸러 내고 하루 지난 것은 지운다
+keep=()
+while IFS=$'\t' read -r k p; do
+  case "$k" in
+    keep) keep+=("$p") ;;
+    drop) rm -f "$p" ;;
+  esac
+done < <(jq -r --slurpfile idx "$IDXFILE" --argjson now "$(date +%s)" '
+  if (.agent // "claude") == "codex" or ($idx[0][.session_id] != null) or ((.entrypoint // "") | IN("cli", "claude-vscode"))
+  then "keep\t\(input_filename)"
+  elif ($now - (.updated_at // 0)) > 86400 then "drop\t\(input_filename)"
+  else empty end' "$DIR"/*.json 2>/dev/null)
+for f in ${keep[@]+"${keep[@]}"}; do
   [ -f "$f" ] || continue
   mt=$(stat -f %m "$f")
   meta=$(jq -r '[.transcript // "", .entrypoint // ""] | @tsv' "$f" 2>/dev/null)
